@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Affordability Assessment Tool</title>
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    max-width: 520px;
+    margin: 20px auto;
+    padding: 15px;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    background-color: #fafafa;
+  }
+  h2, h3 { text-align: center; }
+  label, .heading-label {
+    display: block;
+    font-weight: bold;
+    margin-top: 10px;
+  }
+  .hint { font-weight: normal; color: #555; font-size: 0.9em; margin-left: 5px; }
+  .info-icon {
+    display: inline-block; width: 16px; height: 16px; background-color: #0078d4; color: white;
+    border-radius: 50%; text-align: center; font-size: 12px; line-height: 16px; cursor: pointer;
+    margin-left: 5px; font-weight: bold; position: relative;
+  }
+  .info-icon .tooltip-text {
+    visibility: hidden; width: 260px; background-color: #333; color: #fff; text-align: left;
+    border-radius: 6px; padding: 8px; position: absolute; z-index: 1; bottom: 125%; left: 50%;
+    margin-left: -130px; opacity: 0; transition: opacity 0.3s; font-size: 12px;
+  }
+  .info-icon .tooltip-text::after {
+    content: ""; position: absolute; top: 100%; left: 50%; margin-left: -5px;
+    border-width: 5px; border-style: solid; border-color: #333 transparent transparent transparent;
+  }
+  .info-icon:hover .tooltip-text { visibility: visible; opacity: 1; }
+  .sep { font-weight: bold; margin: 8px 0; }
+  input[type="number"], select { width: 100%; padding: 8px; box-sizing: border-box; margin-bottom: 14px; }
+  .btn-row { display: flex; gap: 10px; margin-bottom: 14px; }
+  .btn-row button {
+    flex: 1; padding: 14px; font-size: 18px;
+    background-color: #0078d4; color: white; border: none; cursor: pointer; border-radius: 4px;
+  }
+  .btn-row button:hover:enabled { background-color: #005fa3; }
+  .btn-row button:disabled { background-color: #ccc; cursor: not-allowed; }
+  .block-section,
+  .guideline-section {
+    background: #f1f1f1;
+    padding: 16px 10px 16px 10px;  /* Top and bottom padding 16px */
+    border-radius: 9px;
+    margin: 18px 0 22px 0;
+    border: 3px solid;
+  }
+  .block-section { border-color: #0078d4; }
+  .guideline-section { border-color: #26a76d; }
+  .group-block,
+  .guideline-group-block {
+    margin-bottom: 16px;
+    margin-top: 0;
+    padding: 10px 14px;
+    background: #fff;
+    border-radius: 5px;
+  }
+  .group-block {
+    border: 3px solid #0078d4;
+  }
+  .guideline-group-block {
+    border: 3px solid #26a76d;
+  }
+  .group-block:last-child,
+  .guideline-group-block:last-child {
+    margin-bottom: 0;
+  }
+  .guideline-group-block.guideline-heading {
+    margin-top: 0; /* Use only container padding for top gap */
+    margin-bottom: 0;
+    padding-top: 2px;
+    padding-bottom: 2px;
+    font-weight: bold;
+    font-size: 0.85em;
+    text-align: center;
+  }
+  .guideline-group-block:not(.guideline-heading) {
+    margin-top: 16px;
+  }
+</style>
+</head>
+<body>
+  <h2>Affordability Assessment Tool</h2>
+
+  <label for="option">Select option:</label>
+  <select id="option" onchange="updateGuidelines()">
+    <option value="home">Home Affordability 🏠</option>
+    <option value="car">Car Affordability 🚗</option>
+    <option value="bike">Bike Affordability 🏍️</option>
+  </select>
+
+  <label for="price">Price (₹):</label>
+  <input type="number" id="price" min="0" placeholder="Enter total price" />
+
+  <label for="income">Monthly Income (₹):</label>
+  <input type="number" id="income" min="0" placeholder="Enter your monthly income" />
+
+  <label for="existingEMI">Other EMI Payments (Gadgets/Appliances/etc) (₹):</label>
+  <input type="number" id="existingEMI" min="0" placeholder="Enter your other EMI payments" />
+
+  <label for="downPayment">Down Payment (₹):</label>
+  <input type="number" id="downPayment" min="0" placeholder="Enter your down payment" />
+
+  <label for="tenure">
+    Tenure of Loan (years):
+    <span id="tenureHint" class="hint"></span>
+    <span class="info-icon" aria-label="Tenure guideline info">
+      <span class="tooltip-text" id="tooltipTenureText"></span>i
+    </span>
+  </label>
+  <input type="number" id="tenure" min="1" placeholder="Enter tenure" />
+
+  <label for="interestRate">
+    Interest Rate of Loan (% p.a.):
+    <span class="info-icon" aria-label="Interest rate guideline info">
+      <span class="tooltip-text" id="tooltipInterestText"></span>i
+    </span>
+  </label>
+  <input type="number" id="interestRate" step="0.01" placeholder="Enter interest rate" />
+
+  <div class="btn-row">
+    <button type="button" onclick="calculateAffordability()">Calculate</button>
+    <button id="resetBtn" type="button" onclick="resetCalculator()" disabled>Reset</button>
+  </div>
+
+  <div class="block-section" id="result" style="display: none;"></div>
+  <div class="guideline-section" id="guidelinesBox"></div>
+
+  <script>
+    const rules = { home: 0.30, car: 0.15, bike: 0.10 };
+    const maxTenureYears = { home: 25, car: 5, bike: 3 };
+    const maxInterestRate = 20.0;
+
+    const tenureGuidelines = {
+      home: "Loan tenure in case of house should not be more than 25 years.",
+      car: "Loan tenure in case of car should not be more than 5 years.",
+      bike: "Loan tenure in case of bike should not be more than 3 years."
+    };
+    const interestGuideline =
+      "Interest rate in any case should not be more than 20% p.a.";
+
+    function renderGuidelines() {
+      const guidelineLines = [
+        'EMI payments should not be more than 30% of monthly income in case of house.',
+        'EMI payments should not be more than 15% of monthly income in case of car.',
+        'EMI payments should not be more than 10% of monthly income in case of bike.',
+        'Overall EMI payments should not be more than 50% of monthly income.',
+        'Loan tenure in case of house should not be more than 25 years.',
+        'Loan tenure in case of car should not be more than 5 years.',
+        'Loan tenure in case of bike should not be more than 3 years.',
+        'Interest rate in any case should not be more than 20% p.a.'
+      ];
+
+      let guidelinesHTML = 
+        `<div class="guideline-group-block guideline-heading" >
+          <h3>Affordability Guidelines</h3>
+        </div>`;
+
+      guidelineLines.forEach((line, idx) => {
+        guidelinesHTML += `<div class="guideline-group-block">
+            <span style="font-weight:bold">${idx+1}]</span> ${line}
+          </div>`;
+      });
+
+      document.getElementById("guidelinesBox").innerHTML = guidelinesHTML;
+    }
+
+    function updateGuidelines() {
+      const opt = document.getElementById("option").value;
+      document.getElementById("tenure").max = maxTenureYears[opt];
+      document.getElementById("interestRate").max = maxInterestRate;
+      document.getElementById("tenureHint").textContent = "";
+
+      document.getElementById("tooltipTenureText").textContent = tenureGuidelines[opt];
+      document.getElementById("tooltipInterestText").textContent = interestGuideline;
+
+      document.getElementById("result").style.display = "none";
+    }
+
+    document.getElementById("tenure").addEventListener("input", function () {
+      const opt = document.getElementById("option").value;
+      if (+this.value > maxTenureYears[opt]) this.value = maxTenureYears[opt];
+      if (+this.value < 0) this.value = 0;
+    });
+    document.getElementById("interestRate").addEventListener("input", function () {
+      if (+this.value > maxInterestRate) this.value = maxInterestRate;
+    });
+    document.querySelectorAll("input,select").forEach((el) =>
+      el.addEventListener("input", () =>
+        (document.getElementById("resetBtn").disabled = !Array.from(
+          document.querySelectorAll("input")
+        ).some((inp) => inp.value.trim() !== ""))
+      )
+    );
+
+    function formatCurrency(n) {
+      return n.toLocaleString("en-IN", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+    }
+    function calculateEMI(P, y, r) {
+      let m = r / (12 * 100),
+        n = y * 12;
+      return m === 0
+        ? P / n
+        : (P * m * Math.pow(1 + m, n)) / (Math.pow(1 + m, n) - 1);
+    }
+    function loanAmountFromEMI(emi, y, r) {
+      let m = r / (12 * 100),
+        n = y * 12;
+      return m === 0
+        ? emi * n
+        : (emi * (Math.pow(1 + m, n) - 1)) / (m * Math.pow(1 + m, n));
+    }
+    function formatTenure(mo) {
+      return {
+        years: Math.floor(mo / 12),
+        months: (mo % 12).toFixed(2),
+        totalYears: (mo / 12).toFixed(2),
+      };
+    }
+
+    // Iterative tenure finder
+    function calculateSuggestedTenureMonthsIterative(P, R, maxE, startMonths) {
+      if (calculateEMI(P, startMonths / 12, R * 12 * 100) <= maxE) return startMonths;
+      const veryHighLimitMonths = 1000 * 12;
+      for (let n = Math.ceil(startMonths) + 1; n <= veryHighLimitMonths; n++) {
+        let emi = calculateEMI(P, n / 12, R * 12 * 100);
+        if (emi <= maxE) return n;
+      }
+      return null;
+    }
+
+    // Formula method tenure calculation
+    function calculateSuggestedTenureMonthsFormula(P, R, maxE) {
+      if (maxE <= P * R) return null;
+      const numerator = Math.log(maxE / (maxE - P * R));
+      const denominator = Math.log(1 + R);
+      const n = numerator / denominator;
+      return (isFinite(n) && n > 0) ? n : null;
+    }
+
+    function calculateSuggestedInterestRate(P, y, maxE) {
+      let lo = -10, // Allow some negative values for search
+        hi = 1,
+        mid;
+      while (calculateEMI(P, y, hi * 100 * 12) > maxE) {
+        hi *= 2;
+        if (hi > 100) break;
+      }
+      for (let i = 0; i < 100; i++) {
+        mid = (lo + hi) / 2;
+        let e = calculateEMI(P, y, mid * 100 * 12);
+        if (e > maxE) hi = mid;
+        else lo = mid;
+        if (Math.abs(e - maxE) < 0.01) break;
+      }
+      return mid * 12 * 100;
+    }
+
+    function calculateAffordability() {
+      document.activeElement.blur();
+
+      const opt = document.getElementById("option").value;
+      let price = +document.getElementById("price").value || 0,
+        income = +document.getElementById("income").value || 0,
+        existing = +document.getElementById("existingEMI").value || 0,
+        down = +document.getElementById("downPayment").value || 0,
+        tenure = +document.getElementById("tenure").value || 0,
+        rate = +document.getElementById("interestRate").value || 0;
+
+      let catLimit = income * rules[opt];
+      let overallLimit = income * 0.5 - existing;
+      let allLimit = Math.min(catLimit, overallLimit);
+      if (catLimit < 0) catLimit = 0;
+      if (overallLimit < 0) overallLimit = 0;
+      if (allLimit < 0) allLimit = 0;
+
+      let loan = price - down;
+      let emi = calculateEMI(loan, tenure, rate);
+      let diffPercent = ((emi - allLimit) / allLimit) * 100;
+
+      let outcomeText = "";
+      if (emi <= allLimit && diffPercent <= -5) outcomeText = "Favourable";
+      else if (emi <= allLimit && diffPercent > -5)
+        outcomeText = "Favourable (Close)";
+      else if (emi > allLimit && diffPercent <= 5)
+        outcomeText = "Unfavourable (Close)";
+      else outcomeText = "Unfavourable";
+
+      let html = `
+    <div class="group-block first-group">
+      <p>
+        <strong>Outcome:</strong> ${outcomeText}<br />
+        (${Math.abs(diffPercent).toFixed(2)}% ${diffPercent >= 0 ? "over" : "under"}
+        the limit)
+      </p>
+    </div>
+    <div class="group-block">
+      <p>
+        <strong>Maximum EMI payments according to affordability guidelines:</strong
+        ><br />₹${formatCurrency(allLimit)}
+      </p>
+    </div>
+    <div class="group-block last-group">
+      <p><strong>Estimated EMI:</strong><br />₹${formatCurrency(emi)}</p>
+    </div>`;
+
+      if (outcomeText.startsWith("Unfavourable")) {
+        let affordableLoan = loanAmountFromEMI(allLimit, tenure, rate);
+        let suggestedPrice = affordableLoan + down;
+
+        html += `<div class="group-block">
+               <p class="heading-label">Suggestions:</p>
+               <p>• Try looking for a ${opt} priced at around ₹${formatCurrency(
+                 suggestedPrice
+               )}</p>
+               <p class="sep">If not possible</p>
+               <p>• Try negotiating a discount of around ₹${formatCurrency(
+                 price - suggestedPrice
+               )}</p>
+               <p class="sep">If not possible</p>
+               <p>• Try increasing your down payment to at least ₹${formatCurrency(
+                 price - affordableLoan
+               )}</p>
+               <p class="sep">If not possible</p>`;
+
+        let sugRate = calculateSuggestedInterestRate(loan, tenure, allLimit);
+        html += `<p>• Try negotiating a loan interest rate of at most ${sugRate.toFixed(
+          2
+        )}% p.a.`;
+        if (sugRate > maxInterestRate)
+          html += ` (Not recommended according to the guidelines)`;
+        else if (sugRate < 1.0) html += ` (Not practical)`;
+        html += `</p><p class="sep">If not possible</p>`;
+
+        let Rmonth = rate / (12 * 100);
+        let startMonths = tenure * 12;
+        let sugTenureMonths = calculateSuggestedTenureMonthsIterative(loan, Rmonth, allLimit, startMonths);
+
+        if (sugTenureMonths !== null) {
+          let years = Math.floor(sugTenureMonths / 12);
+          let months = (sugTenureMonths % 12).toFixed(2);
+          let totalYears = sugTenureMonths / 12;
+
+          html += `<p>• Try negotiating a tenure of around ${years} years and ${months} months (~${totalYears.toFixed(
+            2
+          )} years)`;
+          if (totalYears > maxTenureYears[opt]) {
+            html += ' (Not recommended according to the guidelines)';
+          }
+          html += `</p><p class="sep">If not possible</p>`;
+        }
+
+        html += `<p>• Try increasing your monthly income to at least ₹${formatCurrency(
+          emi / rules[opt]
+        )}</p>
+             </div>`;
+      }
+
+      const resDiv = document.getElementById("result");
+      resDiv.innerHTML = html;
+      resDiv.style.display = "block";
+      setTimeout(() => resDiv.scrollIntoView({ behavior: "smooth" }), 50);
+    }
+
+    function resetCalculator() {
+      document.querySelectorAll("input").forEach((inp) => (inp.value = ""));
+      document.getElementById("result").style.display = "none";
+      updateGuidelines();
+      document.getElementById("resetBtn").disabled = true;
+    }
+
+    window.onload = function () {
+      renderGuidelines();
+      updateGuidelines();
+    };
+  </script>
+</body>
+</html>
